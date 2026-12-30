@@ -1,6 +1,7 @@
+package igor.mclven.websocket.config;
 
-package igor.mclven.WebsocktetDemo.config;
-
+import igor.mclven.websocket.websocket.UserHandshakeHandler;
+import igor.mclven.websocket.websocket.UserHandshakeInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
@@ -15,36 +16,45 @@ import org.springframework.web.socket.config.annotation.WebSocketTransportRegist
 @EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private final ChatProperties properties;
+
+    public WebSocketConfig(ChatProperties properties) {
+        this.properties = properties;
+    }
+
     @Override
     public void registerStompEndpoints(StompEndpointRegistry registry) {
-        registry.addEndpoint("/ws") // Registra el endpoint de WebSocket
-                .setAllowedOrigins("http://localhost:3000") //Origines permitidos
-                .withSockJS()
-                .setStreamBytesLimit(512 * 1024) // Limita el tamaño de los paquetes a 512 KB
-                .setHttpMessageCacheSize(1000)
-                .setDisconnectDelay(30 * 1000); // Tiempo de espera antes de desconectar el cliente
+        registry.addEndpoint("/ws")
+                .setAllowedOriginPatterns(properties.getCors().originPatterns())
+                .addInterceptors(new UserHandshakeInterceptor())
+                .setHandshakeHandler(new UserHandshakeHandler());
     }
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.setApplicationDestinationPrefixes("/app"); // Prefijo de destino de la aplicación
+        registry.setApplicationDestinationPrefixes("/app");
+        registry.setUserDestinationPrefix("/user");
         registry.enableSimpleBroker("/topic", "/queue")
-                .setHeartbeatValue(new long[]{10000, 10000}) // Intervalo de heartbeat en milisegundos
+                .setHeartbeatValue(new long[] {
+                    properties.getChat().getHeartbeatMs(), properties.getChat().getHeartbeatMs()
+                })
                 .setTaskScheduler(taskScheduler());
     }
 
     @Override
     public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
-        registration.setMessageSizeLimit(128 * 1024) // Limita el tamaño de los paquetes a 128 KB
-                .setSendTimeLimit(20 * 1000) // Límite de tiempo de envío en milisegundos
-                .setSendBufferSizeLimit(512 * 1024); // Límite de tamaño de buffer de envío en bytes
+        registration
+                .setMessageSizeLimit(128 * 1024)
+                .setSendTimeLimit(20 * 1000)
+                .setSendBufferSizeLimit(512 * 1024);
     }
 
     @Bean
     public TaskScheduler taskScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(2); // Número de hilos de ejecución
-        scheduler.setThreadNamePrefix("websocket-heartbeat-thread-"); // Prefijo de nombre de hilo
+        scheduler.setPoolSize(2);
+        scheduler.setThreadNamePrefix("websocket-heartbeat-thread-");
+        scheduler.initialize();
         return scheduler;
     }
 }

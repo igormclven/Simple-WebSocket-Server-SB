@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>STOMP Chat · Spring Boot WebSocket Demo</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <h1>STOMP Chat</h1>
+    <span id="status" class="status status-offline" role="status">Disconnected</span>
+  </div>
+</header>
+
+<main class="container layout">
+  <section class="panel chat" aria-label="Chat">
+    <div id="messages" class="messages" role="log" aria-live="polite"></div>
+    <form id="message-form" class="composer">
+      <label for="message" class="sr-only">Message</label>
+      <input id="message" name="message" type="text" maxlength="500" autocomplete="off"
+             placeholder="Type a message and press Enter" required>
+      <button type="submit" id="send">Send</button>
+    </form>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+
+  <aside class="panel side">
+    <h2>Session</h2>
+    <form id="join-form" class="join">
+      <label for="user">User name</label>
+      <input id="user" name="user" type="text" maxlength="40" autocomplete="off" placeholder="guest">
+      <button type="button" id="reconnect">Connect</button>
+    </form>
+    <p class="muted">Server: <code id="ws-url">/ws</code></p>
+    <h2>Participants (<span id="participant-count">0</span>)</h2>
+    <ul id="participants" class="participants"></ul>
+    <h2>Endpoints</h2>
+    <ul class="endpoints">
+      <li><code>SEND /app/chat.addUser</code></li>
+      <li><code>SEND /app/chat.sendMessage</code></li>
+      <li><code>SEND /app/chat.history</code></li>
+      <li><code>SUB /topic/public</code></li>
+      <li><code>SUB /topic/presence</code></li>
+      <li><code>SUB /user/queue/history</code></li>
+      <li><code>SUB /user/queue/errors</code></li>
+    </ul>
+    <p class="muted"><a href="/api/chat/status">/api/chat/status</a> · <a href="/api/chat/history">/api/chat/history</a></p>
+  </aside>
+</main>
+<script src="/js/stomp-client.js"></script>
+<script src="/js/chat.js"></script>
+</body>
+</html>
