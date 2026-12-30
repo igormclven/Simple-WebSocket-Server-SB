@@ -2,9 +2,13 @@
  * Minimal STOMP 1.2 client over a native WebSocket, enough for this demo:
  * CONNECT/STOMP, SEND, SUBSCRIBE, UNSUBSCRIBE, MESSAGE, ERROR, DISCONNECT and
  * heart-beats. No external dependencies, no CDN.
+ *
+ * Subscriptions call handlers as handler(payload, headers).
  */
 (function (global) {
   'use strict';
+
+  var HEARTBEAT_INTERVAL_MS = 10000;
 
   function StompClient(url) {
     this.url = url;
@@ -17,6 +21,7 @@
     this.onClose = null;
     this.onConnect = null;
     this.buffer = '';
+    this.heartbeatTimer = null;
   }
 
   StompClient.prototype.connect = function (headers) {
@@ -24,7 +29,10 @@
     this.socket = new WebSocket(this.url, ['v12.stomp']);
     this.socket.onopen = function () {
       var lines = ['CONNECT'];
-      var merged = Object.assign({ 'accept-version': '1.2', 'heart-beat': '10000,10000' }, headers || {});
+      var merged = Object.assign({
+        'accept-version': '1.2',
+        'heart-beat': HEARTBEAT_INTERVAL_MS + ',' + HEARTBEAT_INTERVAL_MS
+      }, headers || {});
       Object.keys(merged).forEach(function (key) {
         lines.push(key + ':' + merged[key]);
       });
@@ -39,9 +47,33 @@
       if (self.onError) self.onError({ code: 'SOCKET_ERROR', message: 'WebSocket error' });
     };
     this.socket.onclose = function () {
+      self.stopHeartbeat();
       self.connected = false;
       if (self.onClose) self.onClose();
     };
+  };
+
+  StompClient.prototype.startHeartbeat = function (serverHeader) {
+    // CONNECTED heart-beat "sx,sy": sx = server send interval, sy = interval the
+    // server expects from the client. Client sends every max(clientSend, sy).
+    var parts = String(serverHeader || '0,0').split(',');
+    var serverSend = parseInt(parts[0], 10) || 0;
+    var serverWant = parseInt(parts[1], 10) || 0;
+    var sendEvery = serverWant > 0 ? Math.max(HEARTBEAT_INTERVAL_MS, serverWant) : 0;
+    if (sendEvery === 0) return;
+    var self = this;
+    this.heartbeatTimer = setInterval(function () {
+      if (self.connected && self.socket.readyState === WebSocket.OPEN) {
+        self.socket.send('\n');
+      }
+    }, sendEvery);
+  };
+
+  StompClient.prototype.stopHeartbeat = function () {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
   };
 
   StompClient.prototype.drain = function () {
@@ -68,6 +100,7 @@
 
     if (command === 'CONNECTED') {
       this.connected = true;
+      this.startHeartbeat(headers['heart-beat']);
       if (this.onConnect) this.onConnect(headers);
       return;
     }
@@ -79,8 +112,8 @@
       } catch (ignored) {
         /* keep raw text */
       }
-      if (sub && sub.handler) sub.handler(headers, payload);
-      if (this.onMessage) this.onMessage(headers, payload);
+      if (sub && sub.handler) sub.handler(payload, headers);
+      if (this.onMessage) this.onMessage(payload, headers);
       return;
     }
     if (command === 'ERROR') {
@@ -89,7 +122,9 @@
   };
 
   StompClient.prototype.send = function (destination, body, contentType) {
-    if (!this.connected) throw new Error('Not connected');
+    if (!this.connected || this.socket.readyState !== WebSocket.OPEN) {
+      throw new Error('Not connected');
+    }
     var payload = typeof body === 'string' ? body : JSON.stringify(body);
     var frame = [
       'SEND',
@@ -120,6 +155,9 @@
     if (this.socket && this.connected) {
       this.socket.send(['DISCONNECT', '', ''].join('\n') + '\u0000');
     }
+    this.stopHeartbeat();
+    this.subscriptions.clear();
+    this.connected = false;
     if (this.socket) this.socket.close();
   };
 

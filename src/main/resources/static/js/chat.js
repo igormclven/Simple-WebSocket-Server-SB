@@ -9,10 +9,10 @@
   var participantsEl = document.getElementById('participants');
   var countEl = document.getElementById('participant-count');
   var userInput = document.getElementById('user');
-  var reconnect = document.getElementById('reconnect');
+  var joinForm = document.getElementById('join-form');
 
-  var client = null;
-  var currentUser = null;
+  var activeClient = null;
+  var seenIds = new Set();
 
   function setStatus(text, online) {
     statusEl.textContent = text;
@@ -25,6 +25,12 @@
   }
 
   function renderMessage(message) {
+    if (!message || typeof message !== 'object') return;
+    if (message.id) {
+      if (seenIds.has(message.id)) return;
+      seenIds.add(message.id);
+    }
+
     var row = document.createElement('article');
     row.className = 'message message-' + (message.type || 'CHAT').toLowerCase();
 
@@ -48,56 +54,68 @@
 
   function renderParticipants(list) {
     participantsEl.textContent = '';
-    (list || []).forEach(function (name) {
+    var names = Array.isArray(list) ? list : [];
+    names.forEach(function (name) {
       var li = document.createElement('li');
       li.textContent = name;
       participantsEl.appendChild(li);
     });
-    countEl.textContent = String((list || []).length);
+    countEl.textContent = String(names.length);
   }
 
   function connect() {
-    if (client) client.disconnect();
+    if (activeClient) activeClient.disconnect();
+    messagesEl.textContent = '';
+    seenIds.clear();
+    showError('');
+
     var name = userInput.value.trim();
     var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws' +
       (name ? '?user=' + encodeURIComponent(name) : '');
     setStatus('Connecting…', false);
-    showError('');
 
-    client = new window.StompClient(url);
+    var client = new window.StompClient(url);
+    activeClient = client;
+
     client.onConnect = function () {
-      currentUser = name || 'guest';
-      setStatus('Connected', true);
+      if (client !== activeClient) return;
+      setStatus('Connected' + (name ? ' as ' + name : ''), true);
       client.subscribe('/topic/public', renderMessage);
       client.subscribe('/topic/presence', renderParticipants);
-      client.subscribe('/user/queue/history', function (headers, payload) {
-        (payload || []).forEach(renderMessage);
+      client.subscribe('/user/queue/history', function (payload) {
+        (Array.isArray(payload) ? payload : []).forEach(renderMessage);
       });
-      client.subscribe('/user/queue/errors', function (headers, payload) {
+      client.subscribe('/user/queue/errors', function (payload) {
         showError((payload && payload.message) || 'Server error');
       });
       client.send('/app/chat.addUser', {});
       client.send('/app/chat.history', {});
     };
     client.onClose = function () {
+      if (client !== activeClient) return;
       setStatus('Disconnected', false);
     };
     client.onError = function (err) {
+      if (client !== activeClient) return;
       showError(err.message || err.code || 'Connection error');
     };
-    client.connect({ login: currentUser || 'guest' });
+    client.connect();
   }
 
   form.addEventListener('submit', function (event) {
     event.preventDefault();
     var text = input.value.trim();
-    if (!text || !client || !client.connected) return;
+    if (!text || !activeClient || !activeClient.connected) return;
     showError('');
-    client.send('/app/chat.sendMessage', { content: text });
+    activeClient.send('/app/chat.sendMessage', { content: text });
     input.value = '';
     input.focus();
   });
 
-  reconnect.addEventListener('click', connect);
+  joinForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    connect();
+  });
+
   connect();
 })();
